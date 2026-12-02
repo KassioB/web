@@ -49,10 +49,10 @@ TEXTOS = {
     "passado": ("Tomate passado", "Já passou do ponto. Use logo ou descarte."),
     "nao_tomate": ("Não é um tomate", "O objeto da foto não passou nas checagens de tomate."),
 }
-# Paleta de maturação do site (em BGR): verde #6F6905, maduro #E64F1D, passado #7B2222.
-CORES_BGR = {"verde": (5, 105, 111), "maduro": (29, 79, 230), "passado": (34, 34, 123), "nao_tomate": (30, 30, 30)}
-# Cor do rótulo sobre cada caixa, escolhida para dar 4,5:1 ou mais de contraste.
-TEXTO_BGR = {"verde": (225, 237, 242), "maduro": (13, 19, 22), "passado": (225, 237, 242), "nao_tomate": (255, 255, 255)}
+# Cores dos estágios no site (em BGR): verde #5E7D12, maduro #C8102E, passado #3B3B3B.
+CORES_BGR = {"verde": (18, 125, 94), "maduro": (46, 16, 200), "passado": (59, 59, 59), "nao_tomate": (0, 0, 0)}
+# Rótulo branco sobre cada caixa: 4,8:1 ou mais de contraste.
+TEXTO_BGR = {"verde": (255, 255, 255), "maduro": (255, 255, 255), "passado": (255, 255, 255), "nao_tomate": (255, 255, 255)}
 
 
 # ------------------------------------------------------------------------------------------
