@@ -1,0 +1,11 @@
+Fotos de exemplo do site: conjunto público VegNet (pasta 4. Tomato), todas do conjunto de TESTE.
+
+SURYAWANSHI, Y.; PATIL, K.; CHUMCHU, P. VegNet: Vegetable Dataset with quality
+(Unripe, Ripe, Old, Dried and Damaged). Mendeley Data, v. 1, 2022.
+DOI: 10.17632/6nxnjbn9w6.1. Licença CC BY 4.0.
+
+Arquivos originais:
+  01_tomate_verde.jpg        <- unripe_IMG_20220507_084221.jpg
+  02_tomate_maduro.jpg       <- ripe_IMG_20220514_090524.jpg
+  03_tomate_passado.jpg      <- old_IMG_20220527_090136.jpg
+  04_tomate_danificado.jpg   <- damaged_IMG_20220604_092708.jpg

@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maturação do tomate / Classificador PDI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&family=Archivo+Black&family=Space+Mono:wght@400;700&display=swap">
+<style>
+/* ---------- Tokens: estrutura do Memento Mori, cores da paleta "Shades of Tomatoes" ----------
+   Cada uma das seis cores tem um papel; o vermelho abre a página e as outras dividem o resto:
+     vermelho #E64F1D  título principal, botão principal, foco, cartão selecionado, estágio "maduro"
+     vinho    #7B2222  texto de destaque no tema claro, estágio "passado"
+     laranja  #EC923A  texto de destaque no tema escuro, números dos limites, ID no hover do cartão
+     amarelo  #FBD23E  área de envio da foto, seleção de texto, marcador do mapa no tema escuro
+     lima     #B6AA00  checagens ✓ e estágio "verde" no tema escuro
+     oliva    #6F6905  checagens ✓ e estágio "verde" no tema claro, rodapé
+   "Como funciona" usa as seis, uma por etapa, do oliva ao vinho.
+   Fundos neutros: cinza no tema claro, preto no escuro. A tinta do tema claro é o quase-preto do vinho. */
+:root {
+  --vinho: #7b2222; --vermelho: #e64f1d; --laranja: #ec923a; --amarelo: #fbd23e; --lima: #b6aa00; --oliva: #6f6905;
+  --escuro: #2b0f0c; --claro: #fbefe2;   /* texto fixo sobre as cores da paleta: 4,7:1 ou mais */
+}
+:root, [data-theme="light"] {
+  --paper: #ebebeb; --paper2: #dedede; --card: #f6f6f6; --ink: #2b0f0c; --mut: #7a4438;
+  --blood: var(--vinho); --tomate: var(--vermelho); --blood-on-ink: var(--laranja); --ok: var(--oliva); --marcador: var(--vinho);
+  --c-verde: var(--oliva); --c-verde-txt: var(--claro);
+  --blend: multiply; --mapa-alfa: .24;
+}
+[data-theme="dark"] {
+  --paper: #0f0f0f; --paper2: #161616; --card: #1e1e1e; --ink: #fbefe2; --mut: #c9a597;
+  --blood: var(--laranja); --tomate: var(--vermelho); --blood-on-ink: var(--vinho); --ok: var(--lima); --marcador: var(--amarelo);
+  --c-verde: var(--lima); --c-verde-txt: var(--escuro);
+  --blend: normal; --mapa-alfa: .5;
+}
+:root {
+  --on-tomate: var(--escuro);
+  /* Estágios do classificador (mapa, placa do resultado, etiquetas). */
+  --c-maduro: var(--vermelho); --c-maduro-txt: var(--escuro);
+  --c-passado: var(--vinho); --c-passado-txt: var(--claro);
+}
+:root {
+  --font-display: "Archivo Black", "Archivo", "Arial Black", sans-serif;
+  --font-sans: "Archivo", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "Space Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --space-1: 4px; --space-1-5: 6px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-16: 64px;
+  --stroke: 2px; --stroke-hair: 1px; --stroke-select: 3px; --container-max: 1152px;
+  --nav-offset: 80px; --control-size: 40px;
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: var(--nav-offset); }
+/* Troca de tema instantânea: sem transição durante um quadro. */
+.troca-tema *, .troca-tema *::before, .troca-tema *::after { transition: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.625 var(--font-sans); }
+img { display: block; max-width: 100%; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--tomate); outline-offset: 0; }
+::selection { background: var(--amarelo); color: var(--on-tomate); }
+.container { max-width: var(--container-max); margin: 0 auto; padding: 0 var(--space-6); }
+section { padding: var(--space-10) 0; }
+[hidden] { display: none !important; }
+.mono, .mm-label { font: 400 11px/1.45 var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
+.mm-label { color: var(--mut); }
+.mm-label--blood { color: var(--blood); }
+.mm-kicker { font: 400 14px/1.43 var(--font-mono); letter-spacing: .1em; color: var(--blood); text-transform: uppercase; margin: 0; }
+.mm-heading { margin: 0 0 var(--space-6); padding-bottom: var(--space-2); border-bottom: var(--stroke) solid var(--ink);
+  font: 700 12px/1.33 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--blood); }
+.body-sm { font-size: 14px; line-height: 1.43; }
+.mut { color: var(--mut); }
+
+/* ---------- Botões ---------- */
+.mm-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  border: var(--stroke) solid var(--ink); border-radius: 0; background: transparent; color: var(--ink);
+  padding: var(--space-2) var(--space-3); font: 400 12px/1.33 var(--font-mono); letter-spacing: .05em;
+  text-transform: uppercase; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.mm-btn:hover { background: var(--ink); color: var(--paper); }
+.mm-btn--primary { background: var(--tomate); border-color: var(--tomate); color: var(--on-tomate);
+  padding: var(--space-4) var(--space-8); font-size: 14px; letter-spacing: .1em; }
+.mm-btn--primary:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.mm-btn--icon { width: var(--control-size); height: var(--control-size); padding: 0; font-size: 16px; }
+
+/* ---------- Navegação ---------- */
+.mm-nav { position: sticky; top: 0; z-index: 30; background: var(--paper); border-bottom: var(--stroke) solid var(--ink); }
+.mm-nav__inner { max-width: var(--container-max); margin: 0 auto; display: flex; align-items: center;
+  justify-content: space-between; padding: var(--space-4) var(--space-6); gap: var(--space-4); }
+.mm-nav__brand { display: flex; align-items: center; gap: var(--space-3); color: var(--ink); text-decoration: none; }
+.mm-nav__word { font: 400 24px/1 var(--font-display); letter-spacing: -.025em; text-transform: uppercase; }
+.mm-nav__links { display: flex; align-items: center; gap: 28px; }
+.mm-nav__links > a { font: 400 12px/1.33 var(--font-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink); text-decoration: none; transition: color .15s; }
+.mm-nav__links > a:hover { color: var(--blood); }
+.mm-nav__menu-btn, .mm-nav__menu { display: none; }
+.mm-nav__menu { border-top: var(--stroke-hair) solid color-mix(in srgb, var(--ink) 15%, transparent); }
+.mm-nav__menu a { display: block; padding: var(--space-4); font: 400 14px/1.43 var(--font-mono); letter-spacing: .05em;
+  text-transform: uppercase; color: var(--ink); text-decoration: none; transition: color .15s;
+  border-bottom: var(--stroke-hair) solid color-mix(in srgb, var(--ink) 15%, transparent); }
+.mm-nav__menu a:last-child { border-bottom: 0; }
+.mm-nav__menu a:hover { color: var(--blood); }
+
+/* ---------- Hero ---------- */
+.hero { padding: var(--space-16) 0 0; }
+.hero h1 { margin: var(--space-4) 0 var(--space-8); font: 400 clamp(44px, 8.4vw, 96px)/.84 var(--font-display); letter-spacing: -.025em; text-transform: uppercase; }
+.hero h1 span { color: var(--tomate); display: block; }
+.hero__grid { display: grid; grid-template-columns: 1.8fr 1fr; gap: var(--space-8); align-items: start; }
+.hero__lado p { margin: 0 0 var(--space-4); color: var(--mut); }
+.hero__lado p:last-child { margin-bottom: 0; }
+
+/* Amostra de cor de um estágio: quadrado com contorno ink. */
+.mm-swatch { display: inline-block; flex: none; width: 12px; height: 12px; border: var(--stroke-hair) solid var(--ink); background: var(--fundo); }
+.mm-stats { display: flex; border-top: var(--stroke) solid var(--ink); margin-top: var(--space-10); }
+.mm-stats__cell { flex: 1; padding: var(--space-5) 0; min-width: 0; }
+.mm-stats__cell + .mm-stats__cell { padding-left: var(--space-6); }
+.mm-stats__cell:not(:last-child) { border-right: var(--stroke) solid var(--ink); }
+.mm-stats__value { font: 400 36px/1 var(--font-display); }
+.mm-stats__label { margin-top: var(--space-1-5); font: 400 11px/1.45 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
+
+/* ---------- Envio ---------- */
+.envio { display: grid; grid-template-columns: 1fr 1.25fr; gap: var(--space-8); align-items: start; }
+.drop { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: var(--space-3);
+  min-height: 320px; padding: var(--space-8); border: var(--stroke) solid var(--ink); background: var(--amarelo); color: var(--escuro);
+  cursor: pointer; transition: background-color .15s, color .15s; }
+.drop .mut { color: var(--escuro); }
+.drop .mm-btn { border-color: var(--escuro); color: var(--escuro); }
+.drop:hover, .drop.arrastando { background: var(--ink); color: var(--paper); }
+.drop:hover .mut, .drop.arrastando .mut { color: var(--paper2); }
+.drop:hover .mm-btn, .drop.arrastando .mm-btn { border-color: var(--paper); color: var(--paper); }
+.drop__status { color: inherit; }
+.drop__titulo { font: 400 36px/1 var(--font-display); text-transform: uppercase; margin: 0; }
+.drop.ocupado { pointer-events: none; }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.aviso { margin-top: var(--space-3); }
+.erro { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border: var(--stroke) solid var(--blood); color: var(--blood); font: 400 12px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
+
+/* ---------- Cartões de exemplo (grade com bordas compartilhadas) ---------- */
+.mm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  border-top: var(--stroke) solid var(--ink); border-left: var(--stroke) solid var(--ink); }
+.mm-card { position: relative; display: flex; flex-direction: column; text-align: left; width: 100%;
+  border: 0; border-right: var(--stroke) solid var(--ink); border-bottom: var(--stroke) solid var(--ink);
+  background: var(--card); color: var(--ink); padding: var(--space-5); cursor: pointer; font: inherit;
+  transition: background-color .15s, color .15s; }
+.mm-card__meta { display: flex; justify-content: space-between; gap: var(--space-2); font: 400 11px/1.45 var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
+.mm-card__id { color: var(--blood); }
+.mm-card__lv { color: var(--mut); }
+.mm-card__media { position: relative; display: grid; place-items: center; height: 144px; margin: var(--space-3) 0; }
+.mm-card__media img { max-height: 128px; mix-blend-mode: var(--blend); }
+.mm-card__name { margin: 0; font: 400 20px/1 var(--font-display); text-transform: uppercase; overflow-wrap: anywhere; }
+.mm-card:hover { background: var(--ink); color: var(--paper); }
+.mm-card:hover .mm-card__id { color: var(--blood-on-ink); }
+.mm-card:hover .mm-card__lv { color: var(--paper2); }
+.mm-card:hover .mm-card__name { color: var(--paper); }
+.mm-card:hover .mm-card__media img { mix-blend-mode: normal; }
+.mm-card--selected { outline: var(--stroke-select) solid var(--tomate); outline-offset: -3px; }
+
+/* ---------- Resultado ---------- */
+.res__topo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--space-8); align-items: start; }
+.res__foto { border: var(--stroke) solid var(--ink); background: var(--card); padding: var(--space-3); }
+.res__foto img { width: 100%; image-rendering: auto; }
+.res__titulo { margin: var(--space-3) 0 var(--space-4); font: 400 72px/.9 var(--font-display); letter-spacing: -.025em; text-transform: uppercase; overflow-wrap: anywhere; }
+.res__titulo span { display: block; color: var(--tomate); }
+/* Estágio do tomate: placa na cor do estágio, com o texto do par --c-*-txt e contorno ink. */
+.res__titulo span.res__estagio { display: table; margin-top: .06em; padding: .1em .14em .02em;
+  background: var(--fundo); color: var(--texto); border: var(--stroke) solid var(--ink); }
+.res__msg { margin: 0 0 var(--space-4); max-width: 46ch; }
+.mm-tag { display: inline-block; padding: 2px var(--space-2); font: 400 10px/1.5 var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
+.mm-tag--outline { border: var(--stroke-hair) solid var(--ink); background: var(--paper); color: var(--ink); }
+.mm-tag--blood { background: var(--blood); color: var(--paper); }
+.mm-tag--mark { border: var(--stroke-hair) solid var(--blood); color: var(--blood); padding: 2px 6px; font-size: 11px; letter-spacing: .1em; }
+.mm-tag--estagio { border: var(--stroke-hair) solid var(--ink); background: var(--fundo); color: var(--texto); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.res__meio { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); margin-top: var(--space-10); }
+.checks { border-top: var(--stroke) solid var(--ink); }
+.check { display: grid; grid-template-columns: 28px 1fr; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: var(--stroke-hair) solid var(--ink); }
+.check__sinal { font: 700 18px/1.2 var(--font-mono); color: var(--ok); }
+.check--falhou .check__sinal, .check--falhou .check__nome { color: var(--blood); }
+.check__nome { font: 700 12px/1.33 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.check__valor { margin: 2px 0 0; font-size: 14px; line-height: 1.43; }
+.check__regra { margin: 2px 0 0; }
+.dist { display: grid; grid-template-columns: 112px 1fr 52px; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; }
+.dist__nome { display: flex; align-items: center; gap: var(--space-2); }
+.dist--perto .dist__nome { font-weight: 700; }
+.mm-bar { height: 8px; border: var(--stroke-hair) solid var(--ink); background: var(--paper2); }
+.mm-bar__fill { height: 100%; background: var(--ink); }
+canvas#mapa { display: block; width: 100%; border: var(--stroke) solid var(--ink); background: var(--card); margin-top: var(--space-4); }
+.passos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0;
+  border-top: var(--stroke) solid var(--ink); border-left: var(--stroke) solid var(--ink); margin-top: var(--space-10); }
+.passo { border-right: var(--stroke) solid var(--ink); border-bottom: var(--stroke) solid var(--ink); background: var(--card); padding: var(--space-3); }
+.passo img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #000; }
+.passo .mono { display: block; margin-top: var(--space-2); }
+.passo .mono b { color: var(--blood); font-weight: 400; }
+
+/* ---------- Como funciona / limites ---------- */
+.etapas { display: grid; grid-template-columns: repeat(3, 1fr); border-top: var(--stroke) solid var(--ink); border-left: var(--stroke) solid var(--ink); }
+.etapa { border-right: var(--stroke) solid var(--ink); border-bottom: var(--stroke) solid var(--ink); background: var(--card); }
+.etapa__faixa { display: block; padding: var(--space-2) var(--space-5); background: var(--fundo); color: var(--texto); border-bottom: var(--stroke) solid var(--ink); }
+.etapa h3 { margin: var(--space-4) var(--space-5) var(--space-2); font: 400 20px/1 var(--font-display); text-transform: uppercase; }
+.etapa p { margin: 0 var(--space-5) var(--space-5); font-size: 14px; line-height: 1.5; }
+.etapa:nth-child(1) { --fundo: var(--oliva);    --texto: var(--claro); }
+.etapa:nth-child(2) { --fundo: var(--lima);     --texto: var(--escuro); }
+.etapa:nth-child(3) { --fundo: var(--amarelo);  --texto: var(--escuro); }
+.etapa:nth-child(4) { --fundo: var(--laranja);  --texto: var(--escuro); }
+.etapa:nth-child(5) { --fundo: var(--vermelho); --texto: var(--escuro); }
+.etapa:nth-child(6) { --fundo: var(--vinho);    --texto: var(--claro); }
+.limites { margin: 0; padding: 0; list-style: none; border-top: var(--stroke) solid var(--ink); }
+.limites li { display: grid; grid-template-columns: 40px 1fr; gap: var(--space-4); align-items: start; padding: var(--space-4) 0; border-bottom: var(--stroke-hair) solid var(--ink); }
+.limites li .mono { display: grid; place-items: center; height: 26px; background: var(--laranja); color: var(--escuro); border: var(--stroke-hair) solid var(--ink); }
+footer { background: var(--oliva); color: var(--claro); border-top: var(--stroke) solid var(--ink); padding: var(--space-6) 0 var(--space-10); }
+footer .mm-label { color: var(--claro); }
+footer .container { display: flex; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .hero__grid, .envio, .res__topo, .res__meio { grid-template-columns: 1fr; gap: var(--space-6); }
+  .hero h1 { font-size: clamp(3rem, 15vw, 3.75rem); }
+  .res__titulo { font-size: clamp(2.5rem, 12vw, 3.5rem); }
+  .etapas { grid-template-columns: 1fr; }
+  .mm-stats { display: grid; grid-template-columns: 1fr 1fr; }
+  .mm-stats__cell, .mm-stats__cell + .mm-stats__cell { padding-left: 0; border-right: 0; }
+  .mm-stats__cell:not(:last-child) { border-right: 0; }
+  .mm-stats__cell:nth-child(even) { padding-left: var(--space-4); border-left: var(--stroke) solid var(--ink); }
+  .mm-stats__value { font-size: 30px; }
+}
+@media (max-width: 639px) {
+  .container, .mm-nav__inner { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .mm-nav__word { font-size: 18px; }
+  .mm-nav__links { gap: var(--space-2); }
+  .mm-nav__links > a { display: none; }
+  .mm-nav__menu-btn { display: inline-flex; }
+  .mm-nav__menu:not([hidden]) { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<nav class="mm-nav" aria-label="Principal">
+  <div class="mm-nav__inner">
+    <a class="mm-nav__brand" href="#topo"><span class="mm-nav__word">Tomate</span><span class="mm-tag mm-tag--mark">PDI</span></a>
+    <div class="mm-nav__links">
+      <a href="#analisar">Analisar</a>
+      <a href="#como">Como funciona</a>
+      <a href="#limites">Limites</a>
+      <button class="mm-btn mm-btn--icon" id="tema" type="button" aria-label="Alternar tema claro e escuro">☾</button>
+      <button class="mm-btn mm-btn--icon mm-nav__menu-btn" id="menu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-lista">≡</button>
+    </div>
+  </div>
+  <div class="mm-nav__menu" id="menu-lista" hidden>
+    <a href="#analisar">Analisar</a>
+    <a href="#como">Como funciona</a>
+    <a href="#limites">Limites</a>
+  </div>
+</nav>
+
+<main id="topo">
+  <section class="hero">
+    <div class="container">
+      <p class="mm-kicker">IFAL / Processamento de imagens / Classificador clássico</p>
+      <h1>Qual o ponto <span>do tomate?</span></h1>
+      <div class="hero__grid">
+        <div><a class="mm-btn mm-btn--primary" href="#analisar">Enviar uma foto →</a></div>
+        <div class="hero__lado">
+          <p>Envie uma foto. O programa corrige a luz, separa o objeto do fundo, mede a cor e a textura da casca, confere se aquilo é mesmo um tomate e, se for, compara com o tomate típico de cada estágio.</p>
+          <p class="body-sm">Sem rede neural: só técnicas de processamento de imagens vistas em aula. A foto é analisada no seu computador.</p>
+        </div>
+      </div>
+      <div class="mm-stats">
+        <div class="mm-stats__cell"><div class="mm-stats__value">89,4%</div><div class="mm-stats__label">Acerto da maturação no teste</div></div>
+        <div class="mm-stats__cell"><div class="mm-stats__value">98,6%</div><div class="mm-stats__label">Tomates reconhecidos</div></div>
+        <div class="mm-stats__cell"><div class="mm-stats__value">03</div><div class="mm-stats__label">Estágios: verde, maduro, passado</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="analisar">
+    <div class="container">
+      <h2 class="mm-heading">01 / Analisar uma foto</h2>
+      <div class="envio">
+        <div>
+          <label class="drop" id="drop" for="arquivo">
+            <span class="mm-label drop__status" id="drop-status">Arraste, escolha ou cole (Ctrl+V)</span>
+            <span class="drop__titulo" id="drop-titulo">Solte a foto aqui</span>
+            <span class="body-sm mut">JPG, PNG ou WEBP. Melhor resultado: um tomate inteiro, de perto, sobre um fundo liso e claro.</span>
+            <span class="mm-btn" aria-hidden="true">Escolher arquivo →</span>
+            <input type="file" id="arquivo" accept="image/*">
+          </label>
+          <div class="erro" id="erro" role="alert" hidden></div>
+        </div>
+        <div>
+          <p class="mm-label" style="margin: 0 0 var(--space-3)">Ou use uma foto de exemplo (VegNet, conjunto de teste)</p>
+          <div class="mm-grid" id="exemplos"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="resultado" hidden aria-live="polite">
+    <div class="container">
+      <h2 class="mm-heading">02 / Resultado</h2>
+      <div class="res__topo">
+        <figure class="res__foto" style="margin: 0">
+          <img id="res-img" alt="Foto analisada com o resultado desenhado">
+          <figcaption class="mm-label" id="res-legenda" style="margin-top: var(--space-2)"></figcaption>
+        </figure>
+        <div>
+          <p class="mm-kicker" id="res-kicker"></p>
+          <h3 class="res__titulo" id="res-titulo"></h3>
+          <p class="res__msg" id="res-msg"></p>
+          <div class="tags" id="res-tags"></div>
+          <div class="mm-stats" id="res-stats" style="margin-top: var(--space-8)"></div>
+        </div>
+      </div>
+
+      <div class="res__meio">
+        <div>
+          <p class="mm-label mm-label--blood" style="margin: 0 0 var(--space-2)">É tomate? / 4 checagens</p>
+          <div class="checks" id="checks"></div>
+        </div>
+        <div>
+          <p class="mm-label mm-label--blood" id="dist-titulo" style="margin: 0 0 var(--space-2)">Distância ao tomate típico de cada estágio</p>
+          <div id="dists"></div>
+          <p class="body-sm mut" style="margin: var(--space-2) 0 0">Menor distância = estágio escolhido. Cada medida é dividida pela sua variação típica, para cor e textura pesarem igual.</p>
+          <canvas id="mapa" aria-label="Mapa de decisão: matiz no eixo horizontal, rugosidade no vertical"></canvas>
+        </div>
+      </div>
+
+      <div class="passos" id="passos"></div>
+    </div>
+  </section>
+
+  <section id="como">
+    <div class="container">
+      <h2 class="mm-heading">03 / Como funciona</h2>
+      <div class="etapas">
+        <div class="etapa"><span class="mm-label etapa__faixa">#01 / Aula 4</span><h3>Escala</h3><p>A foto é reduzida para 256 px no lado maior, com interpolação por área, a mesma escala das fotos usadas para calibrar o programa.</p></div>
+        <div class="etapa"><span class="mm-label etapa__faixa">#02 / Aula 8</span><h3>Luz</h3><p>O CLAHE corrige o contraste só no canal de claridade (L) do LAB, sem mudar a cor do objeto.</p></div>
+        <div class="etapa"><span class="mm-label etapa__faixa">#03 / Aulas 5, 7 e 12</span><h3>Separar</h3><p>Mede quanto cada pixel difere da cor do fundo, suaviza com o gaussiano, separa com o limiar de Otsu, limpa com a mediana e recorta com AND.</p></div>
+        <div class="etapa"><span class="mm-label etapa__faixa">#04 / Aulas 2, 6 e 12</span><h3>Medir</h3><p>Cor: histograma do matiz (HSV) e matiz médio. Textura: média do filtro Laplaciano no interior do objeto, a rugosidade da casca.</p></div>
+        <div class="etapa"><span class="mm-label etapa__faixa">#05 / Extensão do site</span><h3>É tomate?</h3><p>Quatro checagens: objeto destacado do fundo, formato arredondado, cor entre vermelho e verde-claro e textura de casca. Se uma falhar, a resposta é "não é um tomate".</p></div>
+        <div class="etapa"><span class="mm-label etapa__faixa">#06 / Aula 7</span><h3>Decidir</h3><p>Distância mínima: o tomate recebe o estágio do tomate típico (média da calibração) mais parecido com ele em cor e textura.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="limites">
+    <div class="container">
+      <h2 class="mm-heading">04 / Limites conhecidos</h2>
+      <ul class="limites">
+        <li><span class="mono">01</span><span>O programa foi calibrado com fotos do VegNet: um tomate inteiro, de perto, sobre papel claro. Fundos com textura, objetos encostados uns nos outros ou fotos tiradas de longe podem falhar.</span></li>
+        <li><span class="mono">02</span><span>Objetos redondos, lisos e avermelhados, como maçãs ou bolas, podem passar como tomate: o site só olha cor, formato e textura.</span></li>
+        <li><span class="mono">03</span><span>Tomates bem vermelhos e lisos, mais vermelhos que os do VegNet, podem sair como "passado", porque nas fotos de calibração o vermelho mais forte aparecia nos tomates velhos.</span></li>
+        <li><span class="mono">04</span><span>Os tomates verdes conhecidos pelo programa são verde-claros. Um tomate verde-escuro pode ser recusado.</span></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container">
+    <span class="mm-label">IFAL / Computação Gráfica – Processamento de Imagens / Prof. Leonardo Medeiros</span>
+    <span class="mm-label">Fotos de exemplo: VegNet (Suryawanshi, Patil e Chumchu, 2022), CC BY 4.0</span>
+  </div>
+</footer>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const NOMES = { verde: "Verde", maduro: "Maduro", passado: "Passado" };
+const ROTULOS_EXEMPLO = {
+  "01_tomate_verde.jpg": ["Tomate verde", "Unripe"], "02_tomate_maduro.jpg": ["Tomate maduro", "Ripe"],
+  "03_tomate_passado.jpg": ["Tomate passado", "Old"], "04_tomate_danificado.jpg": ["Tomate danificado", "Damaged"],
+};
+let INFO = null, ULTIMO = null, CONTADOR = 0;
+
+const num = (x, casas = 1) => (x === null || x === undefined || Number.isNaN(x)) ? "—"
+  : Number(x).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const css = (nome) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+const corEstagio = (c) => `--fundo: var(--c-${c}); --texto: var(--c-${c}-txt)`;
+function el(tag, attrs = {}, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v);
+  }
+  for (const f of filhos) e.append(f instanceof Node ? f : document.createTextNode(String(f)));
+  return e;
+}
+
+/* ---------- tema ---------- */
+function aplicarTema(tema) {
+  // Troca instantânea: desliga as transições por um quadro para nada "desbotar" entre os temas.
+  const raiz = document.documentElement;
+  raiz.classList.add("troca-tema");
+  raiz.dataset.theme = tema;
+  $("#tema").textContent = tema === "dark" ? "☀" : "☾";
+  if (ULTIMO) desenharMapa(ULTIMO); else desenharMapa(null);
+  requestAnimationFrame(() => requestAnimationFrame(() => raiz.classList.remove("troca-tema")));
+}
+(function iniciarTema() {
+  let salvo = null;
+  try { salvo = localStorage.getItem("tema"); } catch (e) { /* sem armazenamento */ }
+  const escuro = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = salvo || (escuro ? "dark" : "light");
+  $("#tema").textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾";
+})();
+$("#tema").addEventListener("click", () => {
+  const novo = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("tema", novo); } catch (e) { /* ignora */ }
+  aplicarTema(novo);
+});
+
+/* ---------- menu do celular (abaixo de 640 px) ---------- */
+const botaoMenu = $("#menu"), listaMenu = $("#menu-lista");
+function abrirMenu(abrir) {
+  listaMenu.hidden = !abrir;
+  botaoMenu.setAttribute("aria-expanded", String(abrir));
+  botaoMenu.setAttribute("aria-label", abrir ? "Fechar menu" : "Abrir menu");
+  botaoMenu.textContent = abrir ? "✕" : "≡";
+}
+botaoMenu.addEventListener("click", () => abrirMenu(listaMenu.hidden));
+listaMenu.addEventListener("click", (e) => { if (e.target.closest("a")) abrirMenu(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !listaMenu.hidden) { abrirMenu(false); botaoMenu.focus(); }
+});
+window.matchMedia("(min-width: 640px)").addEventListener("change", (m) => { if (m.matches) abrirMenu(false); });
+
+/* ---------- exemplos ---------- */
+function montarExemplos(lista) {
+  const grade = $("#exemplos");
+  grade.replaceChildren();
+  lista.forEach((nome, i) => {
+    const [titulo, pasta] = ROTULOS_EXEMPLO[nome] || [nome, ""];
+    const botao = el("button", { class: "mm-card", type: "button", "data-nome": nome },
+      el("span", { class: "mm-card__meta" }, el("span", { class: "mm-card__id" }, "#" + String(i + 1).padStart(3, "0")),
+         el("span", { class: "mm-card__lv" }, pasta)),
+      el("span", { class: "mm-card__media" }, el("img", { src: "/exemplos/" + nome, alt: titulo, loading: "lazy" })),
+      el("span", { class: "mm-card__name" }, titulo));
+    botao.addEventListener("click", async () => {
+      document.querySelectorAll(".mm-card--selected").forEach((c) => c.classList.remove("mm-card--selected"));
+      botao.classList.add("mm-card--selected");
+      const r = await fetch("/exemplos/" + nome);
+      analisarArquivo(await r.blob(), titulo);
+    });
+    grade.append(botao);
+  });
+}
+
+/* ---------- envio ---------- */
+function paraDataURL(blob) {
+  // Desenha a foto num canvas (aceita qualquer formato que o navegador abra) e reduz para no máximo 1024 px.
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const f = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * f));
+      c.height = Math.max(1, Math.round(img.naturalHeight * f));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.92));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("O navegador não conseguiu abrir este arquivo como imagem.")); };
+    img.src = url;
+  });
+}
+
+function ocupado(sim) {
+  $("#drop").classList.toggle("ocupado", sim);
+  $("#drop-titulo").textContent = sim ? "Analisando…" : "Solte a foto aqui";
+}
+
+function mostrarErro(msg) {
+  const e = $("#erro");
+  e.textContent = msg;
+  e.hidden = !msg;
+}
+
+async function analisarArquivo(blob, nome) {
+  if (!blob || (blob.type && !blob.type.startsWith("image/"))) { mostrarErro("Escolha um arquivo de imagem."); return; }
+  mostrarErro("");
+  ocupado(true);
+  try {
+    const imagem = await paraDataURL(blob);
+    const r = await fetch("/api/analisar", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ imagem }) });
+    const dados = await r.json();
+    if (!r.ok) throw new Error(dados.erro || "Erro ao analisar a foto.");
+    CONTADOR += 1;
+    ULTIMO = dados;
+    mostrarResultado(dados, nome || "foto enviada");
+  } catch (erro) {
+    mostrarErro(erro.message.includes("fetch") ? "O servidor não respondeu. Ele ainda está rodando no terminal?" : erro.message);
+  } finally {
+    ocupado(false);
+  }
+}
+
+$("#arquivo").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (f) analisarArquivo(f, f.name);
+  e.target.value = "";
+});
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("arrastando"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("arrastando"); }));
+drop.addEventListener("drop", (e) => {
+  const f = e.dataTransfer.files[0];
+  if (f) analisarArquivo(f, f.name);
+});
+document.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData || {}).items || []].find((i) => i.type.startsWith("image/"));
+  if (item) analisarArquivo(item.getAsFile(), "imagem colada");
+});
+
+/* ---------- resultado ---------- */
+function mostrarResultado(d, nome) {
+  $("#resultado").hidden = false;
+  $("#res-img").src = d.imagens.resultado;
+  $("#res-legenda").textContent = `Fig. resultado / ${nome}`;
+  $("#res-kicker").textContent = `Análise #${String(CONTADOR).padStart(3, "0")} / ${d.e_tomate ? "É um tomate" : "Checagem de tomate"}`;
+
+  const titulo = $("#res-titulo");
+  titulo.replaceChildren();
+  const partes = {
+    verde: ["Tomate", "verde"], maduro: ["Tomate", "maduro"], passado: ["Tomate", "passado"],
+    nao_tomate: ["Não é", "um tomate"],
+  }[d.resultado] || [d.titulo, ""];
+  // Tomate: o estágio vira uma placa na cor do estágio. Não-tomate: segunda linha em vermelho, como no hero.
+  titulo.append(partes[0], d.e_tomate && NOMES[d.resultado]
+    ? el("span", { class: "res__estagio", style: corEstagio(d.resultado) }, partes[1])
+    : el("span", {}, partes[1]));
+  $("#res-msg").textContent = d.mensagem;
+
+  const tags = $("#res-tags");
+  tags.replaceChildren();
+  if (d.e_tomate) tags.append(el("span", { class: "mm-tag mm-tag--estagio", style: corEstagio(d.resultado) }, "Estágio: " + NOMES[d.resultado]));
+  else tags.append(el("span", { class: "mm-tag mm-tag--blood" }, "Não é tomate"));
+  if (!d.e_tomate && d.classe_mais_proxima)
+    tags.append(el("span", { class: "mm-tag mm-tag--outline" }, "Se fosse tomate: " + NOMES[d.classe_mais_proxima]));
+
+  const m = d.medidas;
+  const stats = $("#res-stats");
+  stats.replaceChildren();
+  [[num(m.matiz), "Matiz médio"], [num(m.rugosidade), "Rugosidade"], [Math.round(m.area * 100) + "%", "Área da foto"],
+   [num(m.solidez, 2), "Solidez"]].forEach(([v, r]) =>
+    stats.append(el("div", { class: "mm-stats__cell" }, el("div", { class: "mm-stats__value" }, v), el("div", { class: "mm-stats__label" }, r))));
+
+  const checks = $("#checks");
+  checks.replaceChildren();
+  d.checagens.forEach((c) => checks.append(
+    el("div", { class: "check" + (c.ok ? "" : " check--falhou") },
+      el("span", { class: "check__sinal", "aria-label": c.ok ? "passou" : "falhou" }, c.ok ? "✓" : "✕"),
+      el("div", {}, el("div", { class: "check__nome" }, c.nome),
+         el("p", { class: "check__valor" }, c.valor),
+         el("p", { class: "check__regra mm-label" }, "Regra: " + c.regra)))));
+
+  $("#dist-titulo").textContent = d.e_tomate ? "Distância ao tomate típico de cada estágio"
+                                              : "Se fosse um tomate: distância a cada estágio";
+  const dists = $("#dists");
+  dists.replaceChildren();
+  const valores = Object.entries(d.distancias);
+  if (valores.length) {
+    const maior = Math.max(...valores.map(([, v]) => v), 1);
+    const menor = Math.min(...valores.map(([, v]) => v));
+    ["verde", "maduro", "passado"].forEach((c) => {
+      const v = d.distancias[c];
+      dists.append(el("div", { class: "dist" + (v === menor ? " dist--perto" : "") },
+        el("span", { class: "mono dist__nome" }, el("span", { class: "mm-swatch", style: corEstagio(c), "aria-hidden": "true" }),
+           NOMES[c] + (v === menor ? " ★" : "")),
+        el("div", { class: "mm-bar" }, el("div", { class: "mm-bar__fill", style: `width:${Math.max(2, v / maior * 100)}%` })),
+        el("span", { class: "mono", style: "text-align:right" }, num(v, 2))));
+    });
+  } else {
+    dists.append(el("p", { class: "body-sm mut" }, "Sem pixels coloridos suficientes para medir a cor."));
+  }
+
+  const passos = $("#passos");
+  passos.replaceChildren();
+  [["original", "Foto em 256 px"], ["luz", "Luz corrigida (CLAHE)"], ["diferenca", "Diferença ao fundo"],
+   ["mascara", "Máscara (Otsu + mediana)"], ["recorte", "Recorte (AND)"], ["rugas", "Rugas (Laplaciano)"],
+   ["resultado", "Resultado"]].forEach(([k, t], i) => passos.append(
+    el("figure", { class: "passo", style: "margin:0" }, el("img", { src: d.imagens[k], alt: t }),
+       el("figcaption", { class: "mono" }, el("b", {}, "Fig. " + String(i + 1).padStart(2, "0")), " / " + t))));
+
+  desenharMapa(d);
+  $("#resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---------- mapa de decisão (mesma regra do classificador) ---------- */
+function desenharMapa(d) {
+  const c = $("#mapa");
+  if (!INFO || !c) return;
+  const W = c.clientWidth;
+  if (!W) return;                                   // seção ainda escondida
+  const H = Math.round(Math.max(260, W * 0.64)), dpr = window.devicePixelRatio || 1;
+  c.style.height = H + "px";
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const esq = 48, dir = 12, topo = 14, base = 44;
+  const xMin = -15, xMax = 40, yMin = 0, yMax = 45;
+  const X = (v) => esq + (v - xMin) / (xMax - xMin) * (W - esq - dir);
+  const Y = (v) => H - base - (v - yMin) / (yMax - yMin) * (H - topo - base);
+  const cores = { verde: css("--c-verde"), maduro: css("--c-maduro"), passado: css("--c-passado") };
+  const protos = Object.entries(INFO.prototipos), [ex, ey] = INFO.escala;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = css("--card"); ctx.fillRect(0, 0, W, H);
+  const passo = 4, regiao = new Map();               // regiao: "px,py" -> estágio mais próximo
+  ctx.globalAlpha = parseFloat(css("--mapa-alfa")) || 0.22;
+  for (let px = esq; px < W - dir; px += passo) {
+    for (let py = topo; py < H - base; py += passo) {
+      const mx = xMin + (px - esq) / (W - esq - dir) * (xMax - xMin);
+      const ry = yMin + (H - base - py) / (H - topo - base) * (yMax - yMin);
+      let melhor = null, dmin = Infinity;
+      for (const [cl, [pm, pr]] of protos) {
+        const dd = Math.hypot((mx - pm) / ex, (ry - pr) / ey);
+        if (dd < dmin) { dmin = dd; melhor = cl; }
+      }
+      regiao.set(px + "," + py, melhor);
+      ctx.fillStyle = cores[melhor];
+      ctx.fillRect(px, py, passo, passo);
+    }
+  }
+  // Fronteira entre estágios em ink: separa as regiões mesmo quando a cor some no tema escuro.
+  ctx.globalAlpha = 0.55; ctx.fillStyle = css("--ink");
+  for (const [chave, cl] of regiao) {
+    const [px, py] = chave.split(",").map(Number);
+    const dirX = regiao.get((px + passo) + "," + py), baixo = regiao.get(px + "," + (py + passo));
+    if (dirX && dirX !== cl) ctx.fillRect(px + passo - 0.5, py, 1, passo);
+    if (baixo && baixo !== cl) ctx.fillRect(px, py + passo - 0.5, passo, 1);
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.strokeStyle = css("--ink"); ctx.lineWidth = 2;
+  ctx.strokeRect(esq, topo, W - esq - dir, H - topo - base);
+  ctx.fillStyle = css("--mut"); ctx.font = "12px 'Space Mono', monospace"; ctx.textAlign = "center";
+  for (let v = -10; v <= 40; v += 10) { ctx.fillText(String(v), X(v), H - base + 16); }
+  ctx.textAlign = "right";
+  for (let v = 0; v <= 45; v += 10) { ctx.fillText(String(v), esq - 8, Y(v) + 4); }
+  ctx.fillStyle = css("--ink"); ctx.textAlign = "center";
+  ctx.font = "bold 11px 'Space Mono', monospace";
+  ctx.fillText(W < 480 ? "MATIZ MÉDIO (← VERMELHO | VERDE →)" : "MATIZ MÉDIO  (← MAIS VERMELHO | MAIS VERDE →)", esq + (W - esq - dir) / 2, H - 8);
+  ctx.save(); ctx.translate(14, topo + (H - topo - base) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillText(H < 340 ? "RUGOSIDADE ↑" : "RUGOSIDADE  (MAIS ENRUGADO ↑)", 0, 0); ctx.restore();
+
+  for (const [cl, [pm, pr]] of protos) {
+    estrela(ctx, X(pm), Y(pr), 11, cores[cl], css("--ink"));
+    ctx.fillStyle = css("--ink"); ctx.textAlign = "left"; ctx.font = "bold 12px 'Space Mono', monospace";
+    ctx.fillText((W < 480 ? "" : "TÍPICO ") + NOMES[cl].toUpperCase(), X(pm) + 14, Y(pr) - 8);
+  }
+  if (d && d.medidas.matiz !== null) {
+    const mx = Math.min(Math.max(d.medidas.matiz, xMin), xMax), ry = Math.min(Math.max(d.medidas.rugosidade, yMin), yMax);
+    const fora = mx !== d.medidas.matiz || ry !== d.medidas.rugosidade;
+    ctx.strokeStyle = css("--marcador"); ctx.lineWidth = 3;
+    ctx.strokeRect(X(mx) - 8, Y(ry) - 8, 16, 16);
+    ctx.beginPath(); ctx.moveTo(X(mx) - 14, Y(ry)); ctx.lineTo(X(mx) + 14, Y(ry));
+    ctx.moveTo(X(mx), Y(ry) - 14); ctx.lineTo(X(mx), Y(ry) + 14); ctx.stroke();
+    ctx.fillStyle = css("--marcador"); ctx.font = "bold 13px 'Space Mono', monospace";
+    ctx.textAlign = X(mx) > W - 160 ? "right" : "left";
+    const yTexto = Y(ry) + 22 > H - base - 4 ? Y(ry) - 14 : Y(ry) + 22;   // não invade o eixo
+    ctx.fillText(fora ? "ESTA FOTO (FORA DO MAPA)" : "ESTA FOTO", X(mx) + (ctx.textAlign === "left" ? 18 : -18), yTexto);
+  }
+}
+function estrela(ctx, x, y, r, cor, borda) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
+  }
+  ctx.closePath(); ctx.fillStyle = cor; ctx.fill(); ctx.strokeStyle = borda; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+let espera = null;
+window.addEventListener("resize", () => { clearTimeout(espera); espera = setTimeout(() => desenharMapa(ULTIMO), 150); });
+
+fetch("/api/info").then((r) => r.json()).then((info) => {
+  INFO = info;
+  montarExemplos(info.exemplos);
+  desenharMapa(null);
+}).catch(() => mostrarErro("Não consegui falar com o servidor. Rode: python web/servidor.py"));
+</script>
+</body>
+</html>
