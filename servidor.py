@@ -9,6 +9,11 @@ Ctrl+V) e o site responde se é um tomate e, se for, o estágio de maturação.
 
 Só usa a biblioteca padrão do Python, além do OpenCV e do NumPy já usados no projeto.
 Opções: --porta 8000  --sem-navegador
+
+Versão online: hospedado sem servidor (GitHub Pages, por exemplo), o index.html não acha a
+/api e roda este mesmo arquivo no navegador com o Pyodide (Python em WebAssembly), junto com a
+cópia do pacote em web/tomates/. Se mudar o pacote "tomates" do projeto, copie de novo os
+módulos usados para web/tomates/.
 """
 from __future__ import annotations
 
@@ -131,6 +136,24 @@ def analisar(bgr: np.ndarray) -> dict:
     }
 
 
+def analisar_base64(texto: str) -> tuple[int, dict]:
+    """Abre a foto enviada (data URL ou base64) e analisa. Devolve (status HTTP, resposta).
+
+    O servidor e a versão online do site (o mesmo código rodando no navegador, com Pyodide)
+    chamam esta função.
+    """
+    if "," in texto:
+        texto = texto.split(",", 1)[1]            # tira o prefixo data:image/...;base64,
+    try:
+        bruto = np.frombuffer(base64.b64decode(texto, validate=False), dtype=np.uint8)
+        bgr = cv2.imdecode(bruto, cv2.IMREAD_COLOR) if bruto.size else None
+    except (ValueError, cv2.error):
+        bgr = None
+    if bgr is None:
+        return 400, {"erro": "Não consegui abrir a imagem. Use uma foto JPG ou PNG."}
+    return 200, analisar(bgr)
+
+
 def info() -> dict:
     """Dados fixos do classificador, para o mapa de decisão e as explicações do site."""
     exemplos = []
@@ -195,18 +218,7 @@ class Manipulador(BaseHTTPRequestHandler):
             return
         try:
             dados = json.loads(self.rfile.read(tamanho))
-            texto = dados.get("imagem", "")
-            if "," in texto:
-                texto = texto.split(",", 1)[1]        # tira o prefixo data:image/...;base64,
-            try:
-                bruto = np.frombuffer(base64.b64decode(texto, validate=False), dtype=np.uint8)
-                bgr = cv2.imdecode(bruto, cv2.IMREAD_COLOR) if bruto.size else None
-            except (ValueError, cv2.error):
-                bgr = None
-            if bgr is None:
-                self._json(400, {"erro": "Não consegui abrir a imagem. Use uma foto JPG ou PNG."})
-                return
-            self._json(200, analisar(bgr))
+            self._json(*analisar_base64(dados.get("imagem", "")))
         except Exception as erro:                     # nunca derruba o servidor
             self._json(500, {"erro": f"Erro ao analisar a foto: {erro}"})
 

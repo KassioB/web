@@ -284,6 +284,7 @@ footer .container { display: flex; justify-content: space-between; gap: var(--sp
             <span class="mm-btn" aria-hidden="true">Escolher arquivo →</span>
             <input type="file" id="arquivo" accept="image/*">
           </label>
+          <p class="mm-label aviso" id="aviso" role="status" hidden></p>
           <div class="erro" id="erro" role="alert" hidden></div>
         </div>
         <div>
@@ -423,22 +424,116 @@ document.addEventListener("keydown", (e) => {
 });
 window.matchMedia("(min-width: 640px)").addEventListener("change", (m) => { if (m.matches) abrirMenu(false); });
 
+/* ---------- motor: servidor Python local ou o mesmo Python no navegador (Pyodide) ----------
+   Com "python web/servidor.py", a página usa a /api do servidor. Hospedada sem servidor
+   (GitHub Pages, artifact), a /api não existe: a página baixa o Pyodide (Python em WebAssembly)
+   com NumPy e OpenCV e roda o próprio servidor.py, com a cópia do pacote em tomates/. */
+const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+const ARQUIVOS_PY = ["servidor.py", ...["__init__", "config", "classificador", "pipeline", "verificacao",
+  "atributos", "segmentacao", "iluminacao", "imagem_io"].map((m) => `tomates/${m}.py`)];
+let MOTOR = null;
+
+function aviso(texto) {
+  const a = $("#aviso");
+  a.textContent = texto || "";
+  a.hidden = !texto;
+}
+
+function carregarScript(src) {
+  return new Promise((ok, falha) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () => falha(new Error("Não consegui baixar o Python. Confira a internet e tente de novo."));
+    document.head.append(s);
+  });
+}
+
+async function iniciarPyodide() {
+  aviso("Preparando o Python no navegador (1/3): baixando o Python…");
+  if (!window.loadPyodide) await carregarScript(PYODIDE_URL + "pyodide.js");
+  const py = await window.loadPyodide({ indexURL: PYODIDE_URL });
+  aviso("Preparando o Python no navegador (2/3): baixando NumPy e OpenCV…");
+  await py.loadPackage(["numpy", "opencv-python"]);
+  aviso("Preparando o Python no navegador (3/3): carregando o classificador…");
+  const textos = await Promise.all(ARQUIVOS_PY.map(async (f) => {
+    const r = await fetch(f);
+    if (!r.ok) throw new Error("O site está incompleto: faltou o arquivo " + f + ".");
+    return [f, await r.text()];
+  }));
+  py.FS.mkdirTree("/site/tomates");
+  for (const [f, t] of textos) py.FS.writeFile("/site/" + f, t);
+  py.runPython(`
+import sys, json
+sys.path.insert(0, "/site")
+import servidor
+
+def info_js():
+    return json.dumps(servidor.info(), ensure_ascii=False)
+
+def analisar_js(texto):
+    try:
+        return json.dumps(servidor.analisar_base64(texto), ensure_ascii=False)
+    except Exception as erro:                       # mesma resposta do servidor
+        return json.dumps([500, {"erro": f"Erro ao analisar a foto: {erro}"}], ensure_ascii=False)
+`);
+  const infoJs = py.globals.get("info_js"), analisarJs = py.globals.get("analisar_js");
+  aviso("");
+  return { info: () => JSON.parse(infoJs()), analisar: async (imagem) => JSON.parse(analisarJs(imagem)) };
+}
+
+function carregarMotor() {
+  if (!MOTOR) {
+    MOTOR = iniciarPyodide().then((m) => {
+      if (!INFO) { INFO = m.info(); desenharMapa(ULTIMO); }
+      return m;
+    }).catch((erro) => {
+      MOTOR = null;                                 // deixa tentar de novo na próxima foto
+      aviso("");
+      throw erro;
+    });
+  }
+  return MOTOR;
+}
+
+const motorServidor = {
+  analisar: async (imagem) => {
+    const r = await fetch("api/analisar", { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify({ imagem }) });
+    return [r.status, await r.json()];
+  },
+};
+
 /* ---------- exemplos ---------- */
+const FOTOS_EXEMPLO = new Map();                     // nome -> Promise<Blob>
+function fotoExemplo(nome) {
+  if (!FOTOS_EXEMPLO.has(nome)) {
+    FOTOS_EXEMPLO.set(nome, fetch("exemplos/" + nome).then(async (r) => {
+      if (!r.ok) throw new Error("Não encontrei a foto de exemplo.");
+      const b = await r.blob();
+      return b.type.startsWith("image/") ? b : new Blob([b], { type: "image/jpeg" });
+    }));
+  }
+  return FOTOS_EXEMPLO.get(nome);
+}
+
 function montarExemplos(lista) {
   const grade = $("#exemplos");
   grade.replaceChildren();
   lista.forEach((nome, i) => {
     const [titulo, pasta] = ROTULOS_EXEMPLO[nome] || [nome, ""];
+    const img = el("img", { alt: titulo });
+    fotoExemplo(nome).then((b) => { img.src = URL.createObjectURL(b); }).catch(() => {});
     const botao = el("button", { class: "mm-card", type: "button", "data-nome": nome },
       el("span", { class: "mm-card__meta" }, el("span", { class: "mm-card__id" }, "#" + String(i + 1).padStart(3, "0")),
          el("span", { class: "mm-card__lv" }, pasta)),
-      el("span", { class: "mm-card__media" }, el("img", { src: "/exemplos/" + nome, alt: titulo, loading: "lazy" })),
+      el("span", { class: "mm-card__media" }, img),
       el("span", { class: "mm-card__name" }, titulo));
     botao.addEventListener("click", async () => {
       document.querySelectorAll(".mm-card--selected").forEach((c) => c.classList.remove("mm-card--selected"));
       botao.classList.add("mm-card--selected");
-      const r = await fetch("/exemplos/" + nome);
-      analisarArquivo(await r.blob(), titulo);
+      try { analisarArquivo(await fotoExemplo(nome), titulo); }
+      catch (erro) { mostrarErro(erro.message); }
     });
     grade.append(botao);
   });
@@ -479,17 +574,21 @@ async function analisarArquivo(blob, nome) {
   if (!blob || (blob.type && !blob.type.startsWith("image/"))) { mostrarErro("Escolha um arquivo de imagem."); return; }
   mostrarErro("");
   ocupado(true);
+  let modo = null;
   try {
     const imagem = await paraDataURL(blob);
-    const r = await fetch("/api/analisar", { method: "POST", headers: { "Content-Type": "application/json" },
-                                            body: JSON.stringify({ imagem }) });
-    const dados = await r.json();
-    if (!r.ok) throw new Error(dados.erro || "Erro ao analisar a foto.");
+    modo = await MODO;
+    const motor = modo === "servidor" ? motorServidor : await carregarMotor();
+    // Deixa o "Analisando…" aparecer antes de o Python ocupar a página.
+    await new Promise((ok) => setTimeout(ok, 30));
+    const [status, dados] = await motor.analisar(imagem);
+    if (status < 200 || status > 299) throw new Error(dados.erro || "Erro ao analisar a foto.");
     CONTADOR += 1;
     ULTIMO = dados;
     mostrarResultado(dados, nome || "foto enviada");
   } catch (erro) {
-    mostrarErro(erro.message.includes("fetch") ? "O servidor não respondeu. Ele ainda está rodando no terminal?" : erro.message);
+    mostrarErro(modo === "servidor" && erro.message.includes("fetch")
+      ? "O servidor não respondeu. Ele ainda está rodando no terminal?" : erro.message);
   } finally {
     ocupado(false);
   }
@@ -674,11 +773,21 @@ function estrela(ctx, x, y, r, cor, borda) {
 let espera = null;
 window.addEventListener("resize", () => { clearTimeout(espera); espera = setTimeout(() => desenharMapa(ULTIMO), 150); });
 
-fetch("/api/info").then((r) => r.json()).then((info) => {
-  INFO = info;
-  montarExemplos(info.exemplos);
-  desenharMapa(null);
-}).catch(() => mostrarErro("Não consegui falar com o servidor. Rode: python web/servidor.py"));
+// Pergunta à /api se há servidor. Sem servidor, mostra os exemplos já e baixa o Python em segundo plano.
+const MODO = (async () => {
+  try {
+    const r = await fetch("api/info");
+    if (r.ok && (r.headers.get("Content-Type") || "").includes("json")) {
+      INFO = await r.json();
+      montarExemplos(INFO.exemplos);
+      desenharMapa(null);
+      return "servidor";
+    }
+  } catch (e) { /* sem servidor */ }
+  montarExemplos(Object.keys(ROTULOS_EXEMPLO));
+  carregarMotor().catch((erro) => mostrarErro(erro.message));
+  return "navegador";
+})();
 </script>
 </body>
 </html>
